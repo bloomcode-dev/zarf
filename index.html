@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0e12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>;)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d0e12;overflow:hidden;-webkit-tap-highlight-color:transparent;font-family:"JetBrains Mono",ui-monospace,monospace}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#start{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#0b0a0d;transition:opacity .6s ease}
+.btn{min-height:50px;padding:0 26px;border-radius:10px;border:1px solid #3a3a42;background:#17161b;color:#e8e6ee;font:400 15px "JetBrains Mono",ui-monospace,monospace;cursor:pointer;display:inline-flex;align-items:center;gap:12px;transition:border-color .25s,background .25s,transform .35s cubic-bezier(.2,.8,.2,1),opacity .3s}
+.btn:hover{border-color:#5b5b66;background:#1c1b21}
+.btn i{width:0;height:0;border-left:11px solid #7fd49b;border-top:7px solid transparent;border-bottom:7px solid transparent}
+.btn.y{border-color:#7fd49b55}.btn.y b{color:#7fd49b;font-weight:400}
+.btn.n b{color:#e06c75;font-weight:400}
+#ui{position:fixed;inset:0;z-index:4;pointer-events:none}
+.prompt{position:absolute;left:50%;transform:translateX(-50%);width:min(92vw,620px);text-align:center;color:#c8ccd4;font-size:clamp(13px,2vw,16px);line-height:1.7;opacity:0;transition:opacity .6s}
+.prompt.on{opacity:1}
+.g{color:#7fd49b}.m{color:#7f8796}.s{color:#98c379}
+#p1{top:max(5vh,22px)}
+.row{position:absolute;left:0;right:0;display:flex;justify-content:center;gap:14px;opacity:0;transition:opacity .6s;pointer-events:none}
+.row.on{opacity:1;pointer-events:auto}
+#r1,#r2{bottom:max(7vh,30px)}
+.bubble{position:absolute;padding:14px 18px;border-radius:12px;background:#17161b;border:1px solid #3a3a42;color:#e8e6ee;font-size:clamp(14px,2.2vw,17px);white-space:nowrap;opacity:0;transition:opacity .5s ease}
+.bubble.on{opacity:1}
+.bubble:after{content:"";position:absolute;width:14px;height:14px;background:#17161b;border-left:1px solid #3a3a42;border-bottom:1px solid #3a3a42;left:-8px;bottom:14px;transform:rotate(45deg)}
+.bubble.b:after{left:50%;bottom:-8px;margin-left:-7px;transform:rotate(-45deg)}
+.cur{display:inline-block;width:8px;height:1.05em;background:#528bff;vertical-align:-2px;margin-left:2px;animation:bk 1s steps(1) infinite}
+@keyframes bk{50%{opacity:0}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <div class="prompt" id="p1"></div>
+  <div class="row" id="r1"><button class="btn y" id="yes1" type="button"><b>✓</b>evet</button><button class="btn n" id="no1" type="button"><b>✕</b>hayır</button></div>
+  <div class="bubble" id="bub"></div>
+  <div class="row" id="r2"><button class="btn y" id="yes2" type="button"><b>✓</b>evet, eminim</button><button class="btn n" id="no2" type="button"><b>✕</b>hayır</button></div>
+</div>
+<div id="start"><button class="btn" id="go" type="button"><i></i>çalıştır</button></div>
+
+<script>
+{
+const SRC = `#!/usr/bin/env python3
+# envelope.py - procedural letter renderer
+# v1.3.0  (c) 2026
+
+import math
+import random
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+SEED = 0x0E11F
+random.seed(SEED)
+
+PAPER = {
+    "cream":    (233, 220, 192),
+    "shade":    (203, 182, 142),
+    "wax":      (122, 30, 44),
+    "ink":      (41, 34, 52),
+}
+
+
+@dataclass
+class Vec2:
+    x: float
+    y: float
+
+    def __add__(self, o):
+        return Vec2(self.x + o.x, self.y + o.y)
+
+    def lerp(self, o, t):
+        return Vec2(self.x + (o.x - self.x) * t,
+                    self.y + (o.y - self.y) * t)
+
+
+def ease_in_out(t: float) -> float:
+    if t < 0.5:
+        return 4 * t ** 3
+    return 1 - (-2 * t + 2) ** 3 / 2
+
+
+@dataclass
+class Seal:
+    center: Vec2
+    radius: float
+    initial: str = "E"
+    color: tuple = PAPER["wax"]
+
+    def press(self, depth=0.12):
+        self.radius *= 1 - depth
+        return self
+
+
+@dataclass
+class Flap:
+    hinge: float
+    angle: float = 0.0
+
+    def open(self, t: float):
+        self.angle = math.pi * ease_in_out(t)
+        return self.angle >= math.pi
+
+
+class Envelope:
+    def __init__(self, w: float, h: float):
+        self.w, self.h = w, h
+        self.flap = Flap(hinge=0.0)
+        self.seal = Seal(Vec2(w / 2, h * 0.58), h * 0.11)
+        self.contents: List[object] = []
+        self.opened = False
+
+    def seal_with(self, item):
+        self.contents.append(item)
+        self.seal.press()
+        return self
+
+    def ask(self, question: str) -> bool:
+        print(f"> {question}")
+        return input("[evet/hayır] ").strip() == "evet"
+
+    def open(self, seconds=1.4, fps=60):
+        for i in range(int(seconds * fps)):
+            if self.flap.open(i / (seconds * fps)):
+                break
+        self.opened = True
+        return self.contents
+
+
+@dataclass
+class Messenger:
+    name: str
+    hair: str = "black"
+    cheeks: str = "rosy"
+    line: Optional[str] = None
+
+    def say(self, text: str):
+        self.line = text
+        return self
+
+
+@dataclass
+class Particle:
+    pos: Vec2
+    target: Vec2
+    glyph: str
+    delay: float = 0.0
+    trail: List[Vec2] = field(default_factory=list)
+
+    def step(self, t: float):
+        k = ease_in_out(min(1, max(0, t - self.delay)))
+        self.pos = self.pos.lerp(self.target, k)
+
+
+def compile_shape(source: str, mask) -> List[Particle]:
+    glyphs = [c for c in source if not c.isspace()]
+    out = []
+    for i, (x, y) in enumerate(mask):
+        out.append(Particle(Vec2(random.random(), random.random()),
+                            Vec2(x, y), glyphs[i % len(glyphs)],
+                            delay=random.random() * 1.6))
+    return out
+
+
+if __name__ == "__main__":
+    env = Envelope(1080, 690)
+    env.seal_with(Messenger("nehir").say("emin misin?"))
+    if env.ask("açmak ister misin?"):
+        for item in env.open():
+            print(item)
+    print("delivered ;)")`;
+
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const FONT = '"JetBrains Mono","SF Mono",Menlo,Consolas,monospace';
+const COL = { kw: '#c678dd', str: '#98c379', num: '#d19a66', com: '#5c6370', fn: '#61afef', cls: '#e5c07b', def: '#abb2bf', op: '#56b6c2', self: '#e06c75', deco: '#d19a66' };
+const KW = new Set('import from as def class return for in if else elif while with not and or is None True False yield lambda pass try except raise global break'.split(' '));
+const BUILTIN = new Set('self range len int float str tuple list zip enumerate print open input min max sum math random'.split(' '));
+function highlight(line) {
+  const out = []; const push = (s, c) => { for (const ch of s) out.push({ ch, c }); };
+  let i = 0, prev = '';
+  while (i < line.length) {
+    const r = line.slice(i); let m;
+    if (r[0] === '#') { push(r, COL.com); break; }
+    if ((m = r.match(/^(f?"[^"]*"?|'[^']*'?)/))) { push(m[0], COL.str); i += m[0].length; prev = ''; continue; }
+    if ((m = r.match(/^@\w+/))) { push(m[0], COL.deco); i += m[0].length; continue; }
+    if ((m = r.match(/^(0x[0-9A-Fa-f]+|\d+\.?\d*)/))) { push(m[0], COL.num); i += m[0].length; continue; }
+    if ((m = r.match(/^[A-Za-z_]\w*/))) {
+      const w = m[0]; let c = COL.def;
+      if (KW.has(w)) c = COL.kw; else if (w === 'self') c = COL.self; else if (prev === 'def') c = COL.fn;
+      else if (prev === 'class' || /^[A-Z][a-z]/.test(w)) c = COL.cls; else if (line[i + w.length] === '(') c = COL.fn;
+      else if (BUILTIN.has(w)) c = COL.op;
+      push(w, c); i += w.length; prev = w; continue;
+    }
+    if ((m = r.match(/^[=+\-*/%<>!&|^~]+/))) { push(m[0], COL.op); i += m[0].length; continue; }
+    push(r[0], COL.def); i++;
+  }
+  return out;
+}
+const LINES = SRC.split('\n').map(highlight);
+const TOTAL = LINES.reduce((a, l) => a + l.length + 1, 0);
+const lineStart = []; { let a = 0; for (const l of LINES) { lineStart.push(a); a += l.length + 1; } }
+const DENSE = '{}[]()<>#@%&$*=+'.split('');
+const GLY = SRC.replace(/\s/g, '');
+
+let W, H, DPR, f, cw, lh, gut, rows, cols, cellH;
+function setup() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  f = Math.max(9, Math.min(13, W / (64 * 0.6)));
+  ctx.font = `400 ${f}px ${FONT}`;
+  cw = ctx.measureText('M').width;
+  lh = Math.round(f * 1.42); gut = cw * 4 + 4;
+  rows = Math.ceil(H / lh) + 1; cols = Math.floor((W - gut - 4) / cw);
+  cellH = Math.round(cw * 1.28);
+}
+
+/* ---------------- şekiller ---------------- */
+function geo(open) {
+  let ew = Math.min(W * (W < 700 ? .92 : .84), H * .5 / .64, 620); if (open && W >= 700) ew *= .82; const eh = ew * .64;
+  return { ew, eh, x: (W - ew) / 2, y: (open ? H * .62 : H * .52) - eh / 2 };
+}
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function envBack(g, E, open) {
+  const { ew, eh, x, y } = E;
+  let gr = g.createLinearGradient(x, y, x, y + eh); gr.addColorStop(0, '#efe3c8'); gr.addColorStop(1, '#d9c6a1');
+  g.fillStyle = gr; rr(g, x, y, ew, eh, ew * .02); g.fill();
+  if (open) {
+    gr = g.createLinearGradient(0, y - eh * .55, 0, y); gr.addColorStop(0, '#c9b089'); gr.addColorStop(1, '#b99d74');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(x, y + 1); g.lineTo(x + ew, y + 1); g.lineTo(x + ew / 2, y - eh * .55); g.closePath(); g.fill();
+    g.fillStyle = '#a88c63'; g.fillRect(x + ew * .04, y, ew * .92, eh * .06);
+  }
+}
+function envFront(g, E, closed) {
+  const { ew, eh, x, y } = E;
+  g.fillStyle = '#dfcda9'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + ew * .52, y + eh * .56); g.lineTo(x, y + eh); g.closePath(); g.fill();
+  g.fillStyle = '#d6c29b'; g.beginPath(); g.moveTo(x + ew, y); g.lineTo(x + ew * .48, y + eh * .56); g.lineTo(x + ew, y + eh); g.closePath(); g.fill();
+  let gr = g.createLinearGradient(0, y + eh * .45, 0, y + eh); gr.addColorStop(0, '#ecdcbd'); gr.addColorStop(1, '#dac7a2');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(x, y + eh); g.lineTo(x + ew / 2, y + eh * .47); g.lineTo(x + ew, y + eh); g.closePath(); g.fill();
+  g.strokeStyle = '#a2855a'; g.lineWidth = ew * .016; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(x, y + eh); g.lineTo(x + ew / 2, y + eh * .47); g.lineTo(x + ew, y + eh); g.stroke();
+  if (closed) {
+    gr = g.createLinearGradient(0, y, 0, y + eh * .62); gr.addColorStop(0, '#e6d4b0'); gr.addColorStop(1, '#ccb68d');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(x, y); g.lineTo(x + ew, y); g.lineTo(x + ew / 2, y + eh * .62); g.closePath(); g.fill();
+    g.strokeStyle = '#97784c'; g.lineWidth = ew * .018; g.beginPath(); g.moveTo(x, y); g.lineTo(x + ew / 2, y + eh * .62); g.lineTo(x + ew, y); g.stroke();
+    const sx = x + ew / 2, sy = y + eh * .62, sr = eh * .13;
+    gr = g.createRadialGradient(sx - sr * .3, sy - sr * .35, sr * .1, sx, sy, sr);
+    gr.addColorStop(0, '#d2475c'); gr.addColorStop(.6, '#9a2236'); gr.addColorStop(1, '#5c0f1d');
+    g.fillStyle = gr; g.beginPath();
+    for (let a = 0; a <= 6.3; a += .2) { const r = sr * (1 + .06 * Math.sin(a * 7)); g.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r); }
+    g.fill();
+    g.strokeStyle = '#e48a96'; g.lineWidth = sr * .13; g.beginPath(); g.arc(sx, sy, sr * .62, 0, 6.3); g.stroke();
+    g.fillStyle = '#f2b6be'; g.beginPath(); g.arc(sx, sy, sr * .2, 0, 6.3); g.fill();
+  }
+}
+function head(E) { const s = E.eh * 1.05; return { s, cx: E.x + E.ew / 2, cy: E.y - s * .1 }; }
+function girl(g, E) {
+  const { s, cx, cy } = head(E);
+  const P = (a, b) => [cx + a * s, cy + b * s];
+  let gr = g.createLinearGradient(0, cy - s * .5, 0, cy + s * .8);
+  gr.addColorStop(0, '#5a4868'); gr.addColorStop(1, '#3a2e45');
+  g.fillStyle = gr; g.beginPath();
+  g.moveTo(...P(-.42, -.05));
+  g.bezierCurveTo(...P(-.55, -.6), ...P(.55, -.6), ...P(.42, -.05));
+  g.bezierCurveTo(...P(.52, .35), ...P(.5, .62), ...P(.44, .78));
+  g.lineTo(...P(-.44, .78));
+  g.bezierCurveTo(...P(-.5, .62), ...P(-.52, .35), ...P(-.42, -.05));
+  g.fill();
+  g.fillStyle = '#f3cdb6'; g.fillRect(...P(-.08, .22), s * .16, s * .2);
+  gr = g.createLinearGradient(0, cy + s * .35, 0, cy + s * .9); gr.addColorStop(0, '#e8708f'); gr.addColorStop(1, '#c94a6e');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(...P(-.38, .9)); g.quadraticCurveTo(...P(-.36, .4), ...P(0, .38)); g.quadraticCurveTo(...P(.36, .4), ...P(.38, .9)); g.closePath(); g.fill();
+  gr = g.createRadialGradient(...P(-.06, -.06), s * .05, ...P(0, 0), s * .38);
+  gr.addColorStop(0, '#fde3d2'); gr.addColorStop(1, '#f1c5ab');
+  g.fillStyle = gr; g.beginPath(); g.ellipse(...P(0, .02), s * .3, s * .33, 0, 0, 6.3); g.fill();
+  g.fillStyle = '#f0c3a8'; g.beginPath(); g.ellipse(...P(-.3, .05), s * .05, s * .07, 0, 0, 6.3); g.fill();
+  g.beginPath(); g.ellipse(...P(.3, .05), s * .05, s * .07, 0, 0, 6.3); g.fill();
+  gr = g.createLinearGradient(0, cy - s * .45, 0, cy - s * .05); gr.addColorStop(0, '#4e3d5c'); gr.addColorStop(1, '#6a5680');
+  g.fillStyle = gr; g.beginPath();
+  g.moveTo(...P(-.34, -.02));
+  g.bezierCurveTo(...P(-.4, -.42), ...P(.4, -.42), ...P(.34, -.02));
+  g.quadraticCurveTo(...P(.24, -.18), ...P(.14, -.12));
+  g.quadraticCurveTo(...P(.08, -.2), ...P(0, -.1));
+  g.quadraticCurveTo(...P(-.1, -.2), ...P(-.16, -.1));
+  g.quadraticCurveTo(...P(-.26, -.18), ...P(-.34, -.02));
+  g.fill();
+  g.strokeStyle = '#8f7aa8'; g.lineWidth = s * .025; g.beginPath(); g.arc(...P(-.02, -.02), s * .3, 3.75, 4.35); g.stroke();
+  for (const sx of [-.12, .12]) {
+    g.fillStyle = '#2c2236'; g.beginPath(); g.ellipse(...P(sx, .05), s * .052, s * .068, 0, 0, 6.3); g.fill();
+    g.fillStyle = '#7a5a8a'; g.beginPath(); g.ellipse(...P(sx, .075), s * .035, s * .03, 0, 0, 6.3); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(...P(sx + .018, .028), s * .02, 0, 6.3); g.fill();
+    g.beginPath(); g.arc(...P(sx - .015, .085), s * .009, 0, 6.3); g.fill();
+    g.strokeStyle = '#2c2236'; g.lineWidth = s * .014; g.beginPath(); g.moveTo(...P(sx - .065, -.005)); g.quadraticCurveTo(...P(sx, -.04), ...P(sx + .07, -.005)); g.stroke();
+  }
+  g.fillStyle = 'rgba(244,128,150,.75)';
+  g.beginPath(); g.ellipse(...P(-.19, .15), s * .055, s * .032, 0, 0, 6.3); g.fill();
+  g.beginPath(); g.ellipse(...P(.19, .15), s * .055, s * .032, 0, 0, 6.3); g.fill();
+  g.strokeStyle = '#c0485e'; g.lineWidth = s * .018; g.lineCap = 'round';
+  g.beginPath(); g.arc(...P(0, .17), s * .04, .35, Math.PI - .35); g.stroke();
+  g.fillStyle = '#e8708f';
+  g.beginPath(); g.ellipse(...P(.27, -.3), s * .07, s * .045, -.5, 0, 6.3); g.fill();
+  g.beginPath(); g.ellipse(...P(.38, -.2), s * .07, s * .045, -.5 + Math.PI / 2, 0, 6.3); g.fill();
+  g.fillStyle = '#c94a6e'; g.beginPath(); g.arc(...P(.325, -.25), s * .03, 0, 6.3); g.fill();
+}
+function hands(g, E) {
+  const { s, cx } = head(E);
+  g.fillStyle = '#f3cdb6';
+  for (const hx of [-.2, .2]) { g.beginPath(); g.ellipse(cx + hx * s, E.y + E.eh * .03, s * .065, s * .05, 0, 0, 6.3); g.fill(); }
+}
+const MSG = new TextDecoder().decode(Uint8Array.from(atob('RUzEsEYgTkUgQU5MQVRJWU9O'), c => c.charCodeAt(0)));
+function words(g) {
+  const ws = MSG.split(' '), sx = W < 700 ? .66 : 1;
+  const FF = '"Arial Black","Helvetica Neue",Arial,sans-serif';
+  let fs = Math.min(H * .25, W * .22); g.font = `900 ${fs}px ${FF}`;
+  const maxw = Math.max(...ws.map(w => g.measureText(w).width)) * sx;
+  if (maxw > W * .92) fs *= W * .92 / maxw;
+  fs = Math.min(fs, H * .26);
+  g.font = `900 ${fs}px ${FF}`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const lhh = fs * 1.04, top = H * .47 - lhh * (ws.length - 1) / 2;
+  ws.forEach((w, i) => {
+    const yy = top + i * lhh;
+    const gr = g.createLinearGradient(0, -fs * .45, 0, fs * .45);
+    gr.addColorStop(0, '#fff1cf'); gr.addColorStop(.5, '#e8c47c'); gr.addColorStop(1, '#c9954a');
+    g.save(); g.translate(W / 2, yy); g.scale(sx, 1);
+    g.fillStyle = gr; g.fillText(w, 0, 0);
+    g.restore();
+  });
+}
+const SCENES = {
+  closed: g => { const E = geo(false); envBack(g, E, false); envFront(g, E, true); },
+  open: g => { const E = geo(true); envBack(g, E, true); girl(g, E); envFront(g, E, false); hands(g, E); },
+  text: g => words(g),
+};
+function sample(name) {
+  const sc = (name === 'text' && W < 700) ? .62 : 1, CW = cw * sc, CH = cellH * sc;
+  const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
+  const g = oc.getContext('2d'); SCENES[name](g);
+  const gl = document.createElement('canvas'); gl.width = W; gl.height = H;
+  const gg = gl.getContext('2d'); if ('filter' in gg) { gg.filter = 'blur(14px)'; gg.drawImage(oc, 0, 0); }
+  const data = g.getImageData(0, 0, W, H).data;
+  const nx = Math.floor(W / CW), ny = Math.floor(H / CH);
+  const ox = (W - nx * CW) / 2, oy = (H - ny * CH) / 2;
+  const t = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = Math.round(ox + i * CW + CW / 2), y = Math.round(oy + j * CH + CH / 2);
+    const k = (y * W + x) * 4;
+    if (data[k + 3] > 140) t.push({ x: x - CW / 2, y, c: [data[k], data[k + 1], data[k + 2]], s: sc });
+  }
+  for (let i = t.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [t[i], t[j]] = [t[j], t[i]]; }
+  return { t, glow: gl };
+}
+
+/* ---------------- zamanlama ---------------- */
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const ease = t => t < 0 ? 0 : t > 1 ? 1 : 1 - Math.pow(1 - t, 3);
+const inout = t => t < 0 ? 0 : t > 1 ? 1 : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const typed = t => 30 * t + 13 * t * t * t;
+let T_END = 0; while (typed(T_END) < TOTAL) T_END += .01;
+const T_HOLD = .9, T_GLITCH = .55, FLY = 2.2, SPREAD = 1.5;
+
+let scrollY = 0, parts = null, t0 = 0, running = false;
+let scene = null, sceneName = '', mStart = 0, prevGlow = null, headTop = 0;
+
+function retarget(name, now, fromCode) {
+  const S = sample(name); prevGlow = scene ? scene.glow : null; scene = S; sceneName = name; mStart = now;
+  if (name === 'open') { const E = geo(true); headTop = E.y + E.eh * .08; }
+  const tg = S.t, cx = W / 2, cy = H * .5;
+  let ps = parts || [];
+  if (fromCode) {
+    ps = []; const top = Math.floor(scrollY / lh);
+    for (let r = top; r < Math.min(LINES.length, top + rows + 1); r++) {
+      const y = r * lh - scrollY + lh * .5 + 8;
+      LINES[r].forEach((c, ci) => { if (c.ch !== ' ' && ci < cols) ps.push({ ch: c.ch, x: gut + ci * cw, y, col: hex(c.c), a: 1 }); });
+    }
+    for (let i = ps.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [ps[i], ps[j]] = [ps[j], ps[i]]; }
+  } else ps = ps.filter(p => p.a > .02);
+  const live = ps.slice();
+  while (ps.length < tg.length) {
+    const src = live.length ? live[Math.random() * live.length | 0] : null;
+    ps.push({ ch: GLY[Math.random() * GLY.length | 0], x: src ? src.x : Math.random() * W, y: src ? src.y : Math.random() * H, col: src ? src.col.slice() : hex(COL.def), a: 0 });
+  }
+  ps.forEach((p, i) => {
+    p.fx = p.x; p.fy = p.y; p.fc = p.col.slice(); p.fa = p.a; p.sw = (Math.random() - .5) * 2;
+    if (i < tg.length) {
+      const q = tg[i]; p.t = q;
+      const d = Math.hypot(q.x - cx, q.y - cy) / Math.max(W, H);
+      p.d = fromCode ? d * SPREAD * .9 + Math.random() * .7 : Math.random() * .9;
+      p.dense = DENSE[Math.random() * DENSE.length | 0];
+    } else { p.t = null; p.d = Math.random() * .6; }
+  });
+  parts = ps;
+}
+
+function frame(now) {
+  if (!running) return;
+  const t = (now - t0) / 1000;
+  ctx.fillStyle = '#0d0e12'; ctx.fillRect(0, 0, W, H);
+  const tf = T_END + T_HOLD + T_GLITCH;
+  if (t < tf) drawCode(t, Math.max(0, (t - T_END - T_HOLD) / T_GLITCH));
+  else {
+    if (!scene) { retarget('closed', t, true); setTimeout(ask1, (FLY + SPREAD + .8) * 1000); }
+    drawParts(t);
+  }
+  requestAnimationFrame(frame);
+}
+
+function drawCode(t, glitch) {
+  const n = Math.min(TOTAL, typed(t));
+  let cl = 0; while (cl + 1 < LINES.length && lineStart[cl + 1] <= n) cl++;
+  const want = Math.max(0, (cl - rows + 4) * lh);
+  scrollY += (want - scrollY) * .2;
+  const top = Math.floor(scrollY / lh);
+  ctx.textBaseline = 'middle';
+  const cy = cl * lh - scrollY + lh * .5 + 8;
+  ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.fillRect(0, cy - lh / 2, W, lh);
+  for (let r = top; r <= Math.min(cl, top + rows); r++) {
+    const y = r * lh - scrollY + lh * .5 + 8;
+    ctx.font = `400 ${f}px ${FONT}`;
+    ctx.fillStyle = r === cl ? '#c8ccd4' : '#495162';
+    ctx.textAlign = 'right'; ctx.fillText(String(r + 1), gut - cw * 1.2, y);
+    ctx.textAlign = 'left';
+    const upto = r < cl ? LINES[r].length : Math.min(LINES[r].length, Math.floor(n - lineStart[r]));
+    let last = null;
+    for (let ci = 0; ci < Math.min(upto, cols); ci++) {
+      const c = LINES[r][ci]; if (c.ch === ' ') continue;
+      let x = gut + ci * cw, yy = y;
+      if (glitch > 0 && Math.random() < glitch * .5) { x += (Math.random() - .5) * glitch * 6; yy += (Math.random() - .5) * glitch * 4; }
+      if (c.c !== last) { ctx.fillStyle = c.c; last = c.c; }
+      ctx.fillText(c.ch, x, yy);
+    }
+    if (r === cl && (n < TOTAL || (t * 2 | 0) % 2 === 0)) { ctx.fillStyle = '#528bff'; ctx.fillRect(gut + Math.min(upto, cols) * cw, y - lh * .38, 1.6, lh * .76); }
+  }
+  ctx.fillStyle = '#16181d'; ctx.fillRect(0, H - 20, W, 20);
+  ctx.font = `400 ${Math.max(9, f * .85)}px ${FONT}`; ctx.fillStyle = '#7f8796';
+  ctx.fillText(n < TOTAL ? `envelope.py   Ln ${cl + 1}, Col ${Math.max(1, Math.floor(n - lineStart[cl]))}   Python 3.12` : '▶ python3 envelope.py', 10, H - 10);
+}
+
+function drawParts(t) {
+  const lt = t - mStart, done = SPREAD + FLY;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const gIn = ease((lt - done + 1.2) / 1.8), gOut = 1 - ease(lt / .8);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  if (prevGlow && gOut > 0) { ctx.globalAlpha = .42 * gOut; ctx.drawImage(prevGlow, 0, 0, W, H); }
+  if (scene.glow && gIn > 0) { ctx.globalAlpha = (sceneName === 'text' ? .6 : .42) * gIn; ctx.drawImage(scene.glow, 0, 0, W, H); }
+  ctx.restore();
+  const bob = sceneName === 'open' ? Math.sin(t * 1.4) * 2.2 : 0;
+  for (const p of parts) {
+    const k = inout((lt - p.d) / FLY);
+    let ch = p.ch, fs = f, bold = false;
+    if (p.t) {
+      const dx = p.t.x - p.fx, dy = p.t.y - p.fy, L = Math.hypot(dx, dy) + 1;
+      const arc = Math.sin(k * Math.PI) * p.sw * 60;
+      p.x = p.fx + dx * k - dy / L * arc; p.y = p.fy + dy * k + dx / L * arc;
+      let x = p.x, y = p.y;
+      if (k >= 1) { x += Math.sin(t * 1.6 + p.t.y * .03) * .5; y += Math.sin(t * 1.3 + p.t.x * .04) * .4 + (p.t.y < headTop ? bob : 0); }
+      p.col = [0, 1, 2].map(i => p.fc[i] + (p.t.c[i] - p.fc[i]) * Math.min(1, k * 1.15) | 0);
+      p.a = p.fa + (1 - p.fa) * Math.min(1, k * 3);
+      const ts = p.t.s || 1; fs = f * (1 + (ts - 1) * k);
+      if (k > .7) { ch = p.dense; bold = true; fs *= 1.12; }
+      if (k >= 1 && Math.random() < .004) p.dense = DENSE[Math.random() * DENSE.length | 0];
+      if (p.a <= .01) continue;
+      ctx.globalAlpha = p.a; ctx.font = `${bold ? 700 : 400} ${fs}px ${FONT}`;
+      ctx.fillStyle = `rgb(${p.col[0]},${p.col[1]},${p.col[2]})`; ctx.fillText(ch, x, y);
+    } else {
+      p.a = p.fa * (1 - k); p.y = p.fy - k * 10; p.x = p.fx;
+      if (p.a <= .01) continue;
+      ctx.globalAlpha = p.a; ctx.font = `400 ${f}px ${FONT}`;
+      ctx.fillStyle = `rgb(${p.col[0]},${p.col[1]},${p.col[2]})`; ctx.fillText(p.ch, p.x, p.y);
+    }
+  }
+  ctx.globalAlpha = 1;
+  if (sceneName === 'text') {
+    const c = ease((lt - done - .6) / 1.2);
+    if (c > 0) {
+      const msg = '> process finished with exit code 0 ;)';
+      const shown = msg.slice(0, Math.floor(msg.length * Math.min(1, (lt - done - .6) / 1.6)));
+      ctx.font = `400 ${Math.max(11, f * 1.05)}px ${FONT}`; ctx.fillStyle = '#7fd49b'; ctx.globalAlpha = c;
+      ctx.textAlign = 'center'; ctx.fillText(shown, W / 2, H - Math.max(36, H * .05)); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+    }
+  }
+}
+
+/* ---------------- etkileşim ---------------- */
+const $ = id => document.getElementById(id);
+const nowT = () => (performance.now() - t0) / 1000;
+function typeInto(el, segs, cb) {
+  el.innerHTML = ''; el.classList.add('on');
+  const spans = segs.map(s => { if (s === '\n') { el.appendChild(document.createElement('br')); return null; } const sp = document.createElement('span'); if (s[0]) sp.className = s[0]; el.appendChild(sp); return sp; });
+  const cur = document.createElement('span'); cur.className = 'cur'; el.appendChild(cur);
+  let si = 0, ci = 0;
+  (function step() {
+    while (si < segs.length && segs[si] === '\n') si++;
+    if (si >= segs.length) { cb && cb(); return; }
+    const txt = [...segs[si][1]];
+    spans[si].textContent += txt[ci++];
+    if (ci >= txt.length) { si++; ci = 0; }
+    setTimeout(step, 26 + Math.random() * 30);
+  })();
+}
+function ask1() {
+  typeInto($('p1'), [['g', '> '], ['', 'envelope.ask('], ['s', '"açmak ister misin?"'], ['', ')'], '\n', ['m', '# içinde sana bir sürpriz var']], () => $('r1').classList.add('on'));
+}
+function dodge(btn) {
+  let n = 0;
+  const go = e => {
+    e.preventDefault(); n++;
+    const x = (Math.random() * 2 - 1) * Math.min(220, W * .3), y = -(40 + Math.random() * Math.min(140, H * .18));
+    btn.style.transform = `translate(${x}px,${y}px)`;
+    if (n >= 4) { btn.style.opacity = 0; btn.style.pointerEvents = 'none'; }
+  };
+  btn.addEventListener('mouseenter', go); btn.addEventListener('touchstart', go, { passive: false }); btn.addEventListener('click', go);
+}
+dodge($('no1')); dodge($('no2'));
+$('yes1').onclick = () => {
+  $('r1').classList.remove('on'); $('p1').classList.remove('on');
+  retarget('open', nowT(), false);
+  setTimeout(() => {
+    const E = geo(true), { s, cx, cy } = head(E), b = $('bub');
+    b.innerHTML = '<span class="g">nehir:</span> <span class="t"></span>';
+    if (W >= 700) { b.className = 'bubble'; b.style.left = (cx + s * .5) + 'px'; b.style.top = (cy - s * .45) + 'px'; }
+    else { b.className = 'bubble b'; b.style.left = '50%'; b.style.transform = 'translateX(-50%)'; b.style.top = Math.max(14, cy - s * .62 - 64) + 'px'; }
+    requestAnimationFrame(() => b.classList.add('on'));
+    typeInto(b.querySelector('.t'), [['', 'emin misin? 🙈']], () => $('r2').classList.add('on'));
+  }, (FLY + 1.2) * 1000);
+};
+$('yes2').onclick = () => {
+  $('r2').classList.remove('on'); $('bub').classList.remove('on');
+  retarget('text', nowT(), false);
+};
+
+function begin() {
+  setup(); running = true; parts = null; scene = null; scrollY = 0; t0 = performance.now();
+  requestAnimationFrame(frame);
+}
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!running) return; setup(); if (scene) retarget(sceneName, nowT(), false); }, 250); });
+setup(); ctx.fillStyle = '#0d0e12'; ctx.fillRect(0, 0, W, H);
+$('go').addEventListener('click', () => {
+  const el = document.documentElement;
+  try { const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); r && r.catch && r.catch(() => {}); } catch (e) {}
+  const s = $('start'); s.style.opacity = 0; setTimeout(() => s.remove(), 600);
+  setTimeout(begin, 350);
+});
+}
+</script>
+</body>
+</html>
